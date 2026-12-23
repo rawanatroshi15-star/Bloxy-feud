@@ -1,0 +1,602 @@
+--[=========================================================
+  Feud Helper v2.2 (Auto + Live Search) | قائمة أشهر 8 إجابات | R_kurd99
+  - بحث تلقائي أثناء الكتابة (لا حاجة للضغط على "بحث").
+  - الوضع التلقائي ⚡: يقرأ السؤال الظاهر على شاشتك ويبحث عنه وحده.
+  - محلي فقط: لا يقرأ شيئاً من اللعبة ولا يستخدم أي Remote.
+  - اضغط على أي إجابة لنسخها.
+=========================================================]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+local env = (typeof(getgenv) == "function" and getgenv()) or _G
+
+if env.FEUD_HELPER_KILL then
+	pcall(env.FEUD_HELPER_KILL)
+	env.FEUD_HELPER_KILL = nil
+end
+
+local alive, conns = true, {}
+local function track(c) conns[#conns + 1] = c return c end
+
+--=========================================================
+-- 1) قاعدة البيانات المدقّقة: {الموضوع, كلمات مفتاحية, الإجابات مرتبة}
+--=========================================================
+local RAW = {
+	-- المنزل والغرف
+	{ "Kitchen", "kitchen,cook", "Refrigerator|Stove|Sink|Oven|Microwave|Dishwasher|Table|Toaster" },
+	{ "Bathroom", "bathroom,restroom,washroom", "Toilet|Sink|Shower|Bathtub|Mirror|Towel|Toothbrush|Soap" },
+	{ "Bedroom", "bedroom,sleep", "Bed|Pillow|Dresser|Closet|Lamp|Blanket|TV|Nightstand" },
+	{ "Living room", "living room,livingroom,lounge", "Couch|TV|Coffee table|Lamp|Rug|Remote|Pillows|Fireplace" },
+	{ "Garage", "garage", "Car|Tools|Bicycle|Lawn mower|Ladder|Boxes|Paint|Workbench" },
+	{ "Things in a fridge", "fridge,refrigerator", "Milk|Eggs|Butter|Cheese|Leftovers|Juice|Ketchup|Vegetables" },
+	{ "Laundry", "laundry,washing", "Detergent|Washing machine|Dryer|Basket|Bleach|Dryer sheets|Iron|Hangers" },
+	{ "Cleaning supplies", "clean,cleaning,chore", "Vacuum|Broom|Mop|Bleach|Sponge|Spray|Trash bags|Paper towels" },
+	{ "Garden / Yard", "garden,yard,lawn", "Grass|Flowers|Shovel|Lawn mower|Hose|Fence|Trees|Soil" },
+	{ "Toolbox", "toolbox,tool", "Hammer|Screwdriver|Wrench|Pliers|Nails|Tape measure|Screws|Drill" },
+
+	-- المدرسة والعمل
+	{ "Classroom / School", "classroom,school", "Desk|Teacher|Whiteboard|Chair|Books|Pencil|Clock|Backpack" },
+	{ "School supplies", "school supply,school supplies,stationery", "Pencil|Pen|Notebook|Eraser|Backpack|Ruler|Scissors|Highlighter" },
+	{ "School subjects", "subject,class,major", "Math|English|Science|History|Art|PE|Music|Geography" },
+	{ "College / University", "college,university,dorm", "Textbooks|Dorm|Exams|Professors|Debt|Graduation|Library|Campus" },
+	{ "Office", "office,cubicle,workplace", "Computer|Desk|Chair|Printer|Coffee|Pens|Paper|Phone" },
+	{ "Jobs", "job,occupation,profession,career", "Teacher|Doctor|Nurse|Police officer|Firefighter|Lawyer|Chef|Engineer" },
+	{ "Excuses for being late", "late,excuse", "Traffic|Overslept|Alarm|Car trouble|Sick|Weather|Train|Emergency" },
+
+	-- الحيوانات والطبيعة
+	{ "Pets", "pet,pets", "Dog|Cat|Fish|Bird|Hamster|Rabbit|Turtle|Snake" },
+	{ "Farm animals", "farm animal,barnyard", "Cow|Pig|Chicken|Horse|Sheep|Goat|Duck|Rooster" },
+	{ "Zoo / wild animals", "zoo,jungle,safari,wild animal", "Lion|Elephant|Monkey|Giraffe|Tiger|Zebra|Bear|Hippo" },
+	{ "Ocean creatures", "ocean,sea animal,marine", "Shark|Whale|Dolphin|Octopus|Jellyfish|Crab|Turtle|Starfish" },
+	{ "Insects / Bugs", "bug,insect,bugs", "Ant|Bee|Butterfly|Mosquito|Spider|Fly|Ladybug|Beetle" },
+	{ "Dinosaurs", "dinosaur,dino", "T-Rex|Triceratops|Stegosaurus|Velociraptor|Brachiosaurus|Pterodactyl|Ankylosaurus|Spinosaurus" },
+	{ "Flowers", "flower,flowers", "Rose|Sunflower|Tulip|Daisy|Lily|Orchid|Daffodil|Carnation" },
+	{ "Trees", "tree,trees", "Oak|Pine|Maple|Palm|Birch|Willow|Redwood|Cedar" },
+	{ "Weather", "weather", "Rain|Snow|Sun|Wind|Thunderstorm|Clouds|Fog|Tornado" },
+	{ "Sky", "sky", "Sun|Clouds|Birds|Stars|Moon|Airplanes|Rainbow|Kites" },
+	{ "Camping / Forest", "forest,camping,camp,woods", "Tent|Campfire|Sleeping bag|Flashlight|Marshmallows|Bug spray|Trees|Backpack" },
+	{ "Beach", "beach", "Sand|Towel|Sunscreen|Umbrella|Ocean|Swimsuit|Seashells|Chairs" },
+
+	-- الطعام والشراب
+	{ "Fruit", "fruit", "Apple|Banana|Orange|Strawberry|Grapes|Watermelon|Pineapple|Mango" },
+	{ "Vegetables", "vegetable,veggie", "Carrot|Broccoli|Potato|Corn|Tomato|Lettuce|Onion|Peas" },
+	{ "Breakfast food", "breakfast", "Eggs|Bacon|Pancakes|Cereal|Toast|Waffles|Sausage|Oatmeal" },
+	{ "Fast food place", "fast food,burger,drive thru", "McDonald's|Burger King|Wendy's|Taco Bell|KFC|Subway|Chick-fil-A|Popeyes" },
+	{ "Pizza toppings", "pizza", "Pepperoni|Cheese|Mushrooms|Sausage|Onions|Olives|Peppers|Bacon" },
+	{ "Ice cream flavor", "ice cream", "Vanilla|Chocolate|Strawberry|Mint chip|Cookies and cream|Cookie dough|Rocky road|Butter pecan" },
+	{ "Sandwich", "sandwich", "PB&J|Ham|Turkey|Cheese|BLT|Tuna|Grilled cheese|Chicken" },
+	{ "Drinks", "drink,beverage", "Water|Soda|Coffee|Milk|Juice|Tea|Beer|Lemonade" },
+	{ "Candy", "candy,sweets", "Chocolate|M&Ms|Skittles|Snickers|Reese's|Gummy bears|Twix|Kit Kat" },
+	{ "Snacks", "snack", "Chips|Popcorn|Cookies|Crackers|Pretzels|Candy|Fruit|Nuts" },
+	{ "Desserts", "dessert", "Ice cream|Cake|Pie|Cookies|Brownies|Cupcakes|Cheesecake|Donuts" },
+	{ "Pasta / Italian food", "pasta,italian", "Spaghetti|Pizza|Lasagna|Mac and cheese|Fettuccine|Ravioli|Garlic bread|Penne" },
+	{ "Soup", "soup", "Chicken noodle|Tomato|Vegetable|Mushroom|Clam chowder|French onion|Minestrone|Broccoli cheddar" },
+	{ "Cheese", "cheese", "Cheddar|Mozzarella|Swiss|Parmesan|American|Provolone|Feta|Brie" },
+	{ "Condiments / Sauces", "condiment,sauce,dressing", "Ketchup|Mustard|Mayonnaise|Ranch|BBQ sauce|Hot sauce|Soy sauce|Relish" },
+	{ "Coffee shop", "coffee shop,cafe,starbucks", "Coffee|Latte|Muffin|Tea|Croissant|Espresso|Pastry|Wi-Fi" },
+	{ "Bakery", "bakery,bread", "Bread|Donuts|Cake|Cookies|Croissant|Muffins|Bagels|Pies" },
+	{ "Seafood", "seafood,fish", "Shrimp|Salmon|Crab|Lobster|Tuna|Cod|Oysters|Scallops" },
+	{ "Spices / Herbs", "spice,herb,seasoning", "Salt|Pepper|Garlic|Cinnamon|Oregano|Paprika|Basil|Cumin" },
+
+	-- الملابس والمظهر
+	{ "Worn on the head", "on your head,on head,hat", "Hat|Cap|Helmet|Beanie|Crown|Wig|Headband|Hood" },
+	{ "Clothing", "clothing,clothes,wear,outfit", "Shirt|Pants|Socks|Shoes|Underwear|Jacket|Hat|Dress" },
+	{ "Shoes / Footwear", "shoe,shoes,footwear,sneakers", "Sneakers|Boots|Sandals|High heels|Flip-flops|Slippers|Loafers|Cleats" },
+	{ "Jewelry / Accessories", "jewelry,accessory,accessories", "Ring|Necklace|Bracelet|Earrings|Watch|Sunglasses|Belt|Scarf" },
+	{ "Makeup / Cosmetics", "makeup,cosmetics,beauty", "Lipstick|Mascara|Foundation|Eyeliner|Blush|Eyeshadow|Concealer|Nail polish" },
+	{ "Body parts", "body part,body", "Hands|Feet|Eyes|Ears|Nose|Mouth|Legs|Head" },
+
+	-- أماكن وخدمات
+	{ "Park / Playground", "playground,park", "Swings|Slide|Seesaw|Monkey bars|Sandbox|Bench|Trees|Grass" },
+	{ "Circus", "circus", "Clown|Elephant|Acrobat|Trapeze|Tent|Popcorn|Lion|Juggler" },
+	{ "Hospital", "hospital", "Doctor|Nurse|Bed|Patient|Needle|Medicine|Wheelchair|Monitor" },
+	{ "Airport", "airport,airplane", "Airplane|Luggage|Pilot|Security|Ticket|Gate|Passengers|Flight attendant" },
+	{ "Grocery store", "grocery,supermarket", "Cart|Cashier|Milk|Bread|Eggs|Fruit|Meat|Bags" },
+	{ "Gym", "gym,workout,exercise", "Treadmill|Weights|Dumbbells|Mirror|Bench|Towel|Water bottle|Trainer" },
+	{ "Movie theater", "movie,cinema,theater", "Popcorn|Screen|Seats|Soda|Candy|Tickets|Trailers|Darkness" },
+	{ "Bank", "bank", "Money|Teller|Vault|ATM|Safe|Cash|Pens|Security guard" },
+	{ "Restaurant", "restaurant", "Waiter|Menu|Table|Food|Chairs|Kitchen|Silverware|Tip" },
+	{ "Library", "library", "Books|Librarian|Shelves|Quiet|Computers|Desks|Magazines|Cards" },
+	{ "Farm", "farm,barn", "Tractor|Barn|Hay|Crops|Farmer|Animals|Fence|Silo" },
+	{ "Hotel", "hotel,motel", "Bed|Towels|Keycard|Pool|TV|Elevator|Lobby|Room service" },
+	{ "Police / Crime", "police,cop,crime", "Badge|Handcuffs|Sirens|Patrol car|Gun|Radio|Ticket|Uniform" },
+	{ "Firefighter", "fire,firefighter", "Hose|Fire truck|Ladder|Helmet|Axe|Water|Smoke|Hydrant" },
+	{ "Dentist", "dentist,teeth", "Drill|Toothbrush|Floss|Chair|X-ray|Mirror|Braces|Toothpaste" },
+	{ "Salon / Barber", "barber,haircut,salon", "Scissors|Clippers|Comb|Mirror|Chair|Shampoo|Cape|Hairdryer" },
+	{ "Museum", "museum,exhibit", "Paintings|Statues|Dinosaurs|Art|History|Tour guide|Tickets|Quiet" },
+	{ "Concert", "concert,festival", "Music|Crowd|Stage|Lights|Speakers|Tickets|Drinks|Band" },
+
+	-- مواصلات وسفر
+	{ "Car / vehicle", "car part,car,vehicle", "Wheels|Steering wheel|Engine|Seats|Brakes|Windshield|Doors|Radio" },
+	{ "Train / Subway", "train,subway,metro", "Tracks|Seats|Tickets|Conductor|Station|Doors|Windows|Schedule" },
+	{ "Road trip", "road trip,travel,vacation", "Snacks|Music|GPS|Gas|Luggage|Water|Camera|Sunglasses" },
+	{ "Countries", "country,countries,nation", "USA|Canada|Mexico|France|Italy|Japan|UK|Brazil" },
+
+	-- ألعاب وترفيه
+	{ "Sports", "sport", "Football|Basketball|Baseball|Soccer|Tennis|Golf|Hockey|Swimming" },
+	{ "Musical instruments", "instrument", "Guitar|Piano|Drums|Violin|Trumpet|Flute|Saxophone|Clarinet" },
+	{ "Superheroes", "superhero,super hero", "Superman|Batman|Spider-Man|Iron Man|Wonder Woman|Hulk|Captain America|Flash" },
+	{ "Cartoon characters", "cartoon,disney", "Mickey Mouse|SpongeBob|Bugs Bunny|Tom and Jerry|Scooby-Doo|Donald Duck|Bart Simpson|Pikachu" },
+	{ "Apps / Social media", "social media,app", "YouTube|TikTok|Instagram|Facebook|Snapchat|Twitter|Discord|WhatsApp" },
+	{ "Video games", "video game,game console,gamer", "Minecraft|Fortnite|Mario|Call of Duty|Roblox|GTA|Pokemon|Zelda" },
+	{ "Board games", "board game,tabletop", "Monopoly|Chess|Scrabble|Clue|Checkers|Life|Risk|Battleship" },
+	{ "Card games", "card game,cards", "Uno|Poker|Blackjack|Solitaire|Go Fish|Rummy|Hearts|Spades" },
+	{ "Fantasy creatures", "fantasy,mythical", "Dragon|Unicorn|Vampire|Werewolf|Mermaid|Phoenix|Fairy|Goblin" },
+
+	-- مناسبات وروتين
+	{ "Holidays", "holiday", "Christmas|Halloween|Thanksgiving|Easter|New Year's|Valentine's Day|Fourth of July|St. Patrick's Day" },
+	{ "Halloween", "halloween,spooky,scary", "Candy|Costume|Pumpkin|Ghost|Witch|Vampire|Skeleton|Bats" },
+	{ "Christmas", "christmas,xmas", "Tree|Santa|Gifts|Snow|Lights|Stockings|Ornaments|Reindeer" },
+	{ "Wedding", "wedding", "Cake|Bride|Groom|Ring|Dress|Flowers|Music|Dancing" },
+	{ "Birthday party", "birthday,party", "Cake|Balloons|Presents|Candles|Music|Friends|Games|Pizza" },
+	{ "Morning routine", "morning,wake up", "Brush teeth|Shower|Breakfast|Coffee|Get dressed|Make bed|Alarm|Check phone" },
+	{ "Baby", "baby", "Diapers|Bottle|Crib|Pacifier|Stroller|Toys|Blanket|Wipes" },
+	{ "Things people lose", "lose,lost", "Keys|Phone|Wallet|Glasses|Remote|Socks|Umbrella|Jewelry" },
+	{ "Purse / Wallet / Pocket", "purse,wallet,pocket,handbag", "Money|Keys|Phone|ID|Credit card|Gum|Lipstick|Tissues" },
+	{ "Things you do in line", "line,queue,waiting", "Check phone|Wait|Talk|Read|Complain|Check watch|Listen to music|Sigh" },
+
+	-- الفضاء، الألوان، والصفات
+	{ "Planets / Space", "space,planet,nasa,astronomy", "Mars|Jupiter|Saturn|Earth|Venus|Mercury|Neptune|Uranus" },
+	{ "Colors", "color,colour", "Red|Blue|Green|Yellow|Black|Purple|Orange|Pink" },
+	{ "Red things", "red", "Apple|Fire truck|Blood|Rose|Strawberry|Tomato|Stop sign|Heart" },
+	{ "Yellow things", "yellow", "Banana|Sun|Lemon|School bus|Corn|Duck|Taxi|Cheese" },
+	{ "Green things", "green", "Grass|Leaves|Frog|Money|Broccoli|Lettuce|Cucumber|Apple" },
+	{ "Blue things", "blue", "Sky|Ocean|Jeans|Water|Blueberry|Eyes|Whale|Sapphire" },
+	{ "White / Bright things", "white", "Snow|Milk|Paper|Clouds|Teeth|Salt|Cotton|Pearl" },
+	{ "Black / Dark things", "black", "Night|Coal|Tires|Ink|Shadow|Coffee|Crow|Cat" },
+	{ "Round things", "round,circle", "Ball|Wheel|Sun|Moon|Clock|Pizza|Coin|Orange" },
+	{ "Hot things", "hot", "Sun|Fire|Stove|Oven|Coffee|Lava|Soup|Summer" },
+	{ "Cold things", "cold,freezing", "Ice|Snow|Ice cream|Winter|Freezer|Water|Penguin|Refrigerator" },
+	{ "Soft things", "soft", "Pillow|Blanket|Cotton|Cloud|Teddy bear|Cat|Marshmallow|Wool" },
+	{ "Hard things", "hard", "Rock|Diamond|Metal|Brick|Glass|Wood|Bone|Ice" },
+	{ "Sharp things", "sharp", "Knife|Scissors|Needle|Glass|Razor|Sword|Thorns|Saw" },
+	{ "Heavy things", "heavy", "Elephant|Truck|Rock|Piano|House|Anchor|Car|Ship" },
+	{ "Light things", "lightweight,feather", "Feather|Paper|Balloon|Bubble|Leaf|Cotton|Air|Smoke" },
+	{ "Things that fly", "fly,flies,flying", "Birds|Airplanes|Butterflies|Helicopters|Kites|Bats|Bees|Balloons" },
+	{ "Sticky things", "sticky", "Glue|Tape|Honey|Gum|Syrup|Candy|Peanut butter|Jelly" },
+	{ "Loud things", "loud,noisy", "Music|Thunder|Fireworks|Siren|Alarm clock|Baby|Horn|Dog barking" },
+	{ "Smelly things", "smell,stink", "Garbage|Skunk|Feet|Fish|Rotten eggs|Diaper|Dirty socks|Armpits" },
+}
+
+local DB = {}
+for _, e in ipairs(RAW) do
+	local kws, ans = {}, {}
+	for k in e[2]:gmatch("[^,]+") do kws[#kws + 1] = k:match("^%s*(.-)%s*$") end
+	for a in e[3]:gmatch("[^|]+") do ans[#ans + 1] = a:match("^%s*(.-)%s*$") end
+	DB[#DB + 1] = { title = e[1], kws = kws, ans = ans }
+end
+
+--=========================================================
+-- 2) البحث: يحوّل السؤال لكلمات ويعطي كل موضوع نقاطاً
+--=========================================================
+local function norm(s)
+	s = tostring(s):lower():gsub("[^%w%s]", " ")
+	s = s:gsub("%s+", " ")
+	return " " .. s .. " "
+end
+
+local function hasKw(q, kw)
+	if q:find(" " .. kw .. " ", 1, true) or q:find(" " .. kw .. "s ", 1, true)
+		or q:find(" " .. kw .. "es ", 1, true) then
+		return true
+	end
+	return #kw > 3 and q:find(" " .. kw, 1, true) ~= nil
+end
+
+local function search(text)
+	local q = norm(text)
+	local res = {}
+	for i, e in ipairs(DB) do
+		local sc = 0
+		for _, kw in ipairs(e.kws) do
+			if hasKw(q, kw) then sc = sc + (kw:find(" ", 1, true) and 3 or 2) end
+		end
+		if sc > 0 then res[#res + 1] = { e = e, sc = sc, i = i } end
+	end
+	table.sort(res, function(a, b)
+		if a.sc ~= b.sc then return a.sc > b.sc end
+		return a.i < b.i
+	end)
+	return res
+end
+
+--=========================================================
+-- 3) الواجهة
+--=========================================================
+local function isPress(i)
+	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+end
+local function corner(o, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 6)
+	c.Parent = o
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "FeudHelper"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 10000
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+do
+	local ok = false
+	if typeof(gethui) == "function" then ok = pcall(function() gui.Parent = gethui() end) end
+	if not ok then ok = pcall(function() gui.Parent = game:GetService("CoreGui") end) end
+	if not ok then gui.Parent = LP:WaitForChild("PlayerGui") end
+end
+
+local function kill()
+	if not alive then return end
+	alive = false
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	conns = {}
+	pcall(function() gui:Destroy() end)
+	if env.FEUD_HELPER_KILL == kill then env.FEUD_HELPER_KILL = nil end
+end
+env.FEUD_HELPER_KILL = kill
+
+local cam = workspace.CurrentCamera
+local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
+local W = math.clamp(math.floor(vp.X - 20), 240, 300)
+local H = math.clamp(math.floor(vp.Y - 50), 240, 440)
+
+local main = Instance.new("Frame")
+main.Size = UDim2.fromOffset(W, H)
+main.Position = UDim2.fromOffset(10, 30)
+main.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+corner(main, 10)
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 30)
+header.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+header.BorderSizePixel = 0
+header.Parent = main
+corner(header, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -100, 1, 0)
+title.Position = UDim2.new(0, 8, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "🎯 Feud Helper"
+title.TextColor3 = Color3.fromRGB(235, 235, 245)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 13
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, 0, 1, -32)
+content.Position = UDim2.new(0, 0, 0, 32)
+content.BackgroundTransparency = 1
+content.Parent = main
+
+local function hdrBtn(x, col, text)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.fromOffset(26, 22)
+	b.Position = UDim2.new(1, x, 0, 4)
+	b.BackgroundColor3 = col
+	b.BorderSizePixel = 0
+	b.Text = text
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 13
+	b.Parent = header
+	corner(b, 5)
+	return b
+end
+local minBtn = hdrBtn(-62, Color3.fromRGB(190, 140, 40), "—")
+local closeBtn = hdrBtn(-32, Color3.fromRGB(170, 55, 55), "X")
+local autoBtn = hdrBtn(-92, Color3.fromRGB(40, 130, 76), "⚡")
+closeBtn.MouseButton1Click:Connect(kill)
+minBtn.MouseButton1Click:Connect(function()
+	content.Visible = not content.Visible
+	main.Size = UDim2.fromOffset(W, content.Visible and H or 32)
+end)
+
+-- سحب القائمة من الرأس
+local drag = nil
+header.InputBegan:Connect(function(i)
+	if isPress(i) then drag = { i = i, s = i.Position, p = main.Position } end
+end)
+track(UIS.InputChanged:Connect(function(i)
+	if not drag then return end
+	local di = drag.i
+	local ok = (di.UserInputType == Enum.UserInputType.Touch and i == di)
+		or (di.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseMovement)
+	if ok then
+		local d = i.Position - drag.s
+		main.Position = UDim2.new(drag.p.X.Scale, drag.p.X.Offset + d.X, drag.p.Y.Scale, drag.p.Y.Offset + d.Y)
+	end
+end))
+track(UIS.InputEnded:Connect(function(i)
+	if drag and (i == drag.i or (drag.i.UserInputType == Enum.UserInputType.MouseButton1
+		and i.UserInputType == Enum.UserInputType.MouseButton1)) then
+		drag = nil
+	end
+end))
+track(UIS.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Keyboard and not UIS:GetFocusedTextBox()
+		and input.KeyCode == Enum.KeyCode.RightShift then
+		main.Visible = not main.Visible
+	end
+end))
+
+-- مربع السؤال
+local box = Instance.new("TextBox")
+box.Size = UDim2.new(1, -12, 0, 34)
+box.Position = UDim2.new(0, 6, 0, 6)
+box.BackgroundColor3 = Color3.fromRGB(38, 38, 46)
+box.BorderSizePixel = 0
+box.Text = ""
+box.PlaceholderText = "Type to auto-search... (e.g. kitchen)"
+box.PlaceholderColor3 = Color3.fromRGB(120, 120, 135)
+box.ClearTextOnFocus = false
+box.TextColor3 = Color3.fromRGB(235, 235, 245)
+box.Font = Enum.Font.Gotham
+box.TextSize = 12
+box.TextXAlignment = Enum.TextXAlignment.Left
+box.Parent = content
+corner(box, 6)
+do
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.Parent = box
+end
+
+-- صف الأزرار (التالي + مسح فقط؛ البحث أصبح تلقائياً)
+local row = Instance.new("Frame")
+row.Size = UDim2.new(1, -12, 0, 30)
+row.Position = UDim2.new(0, 6, 0, 46)
+row.BackgroundTransparency = 1
+row.Parent = content
+do
+	local lay = Instance.new("UIListLayout")
+	lay.FillDirection = Enum.FillDirection.Horizontal
+	lay.Padding = UDim.new(0, 4)
+	lay.Parent = row
+end
+
+local function rowBtn(text, w, col)
+	local S, n = 2.3, 2
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(w / S, -math.floor(4 * (n - 1) * w / S + 0.5), 1, 0)
+	b.BackgroundColor3 = col
+	b.BorderSizePixel = 0
+	b.Text = text
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.Parent = row
+	corner(b, 6)
+	return b
+end
+local nextBtn = rowBtn("التالي ▶", 1.3, Color3.fromRGB(58, 84, 128))
+local clearBtn = rowBtn("مسح", 1, Color3.fromRGB(100, 70, 70))
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -12, 0, 22)
+status.Position = UDim2.new(0, 6, 0, 80)
+status.BackgroundTransparency = 1
+status.TextColor3 = Color3.fromRGB(160, 200, 255)
+status.Font = Enum.Font.GothamBold
+status.TextSize = 11
+status.TextWrapped = true
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Text = "اكتب للبحث التلقائي..."
+status.Parent = content
+
+local list = Instance.new("ScrollingFrame")
+list.Size = UDim2.new(1, -12, 1, -130)
+list.Position = UDim2.new(0, 6, 0, 104)
+list.BackgroundTransparency = 1
+list.BorderSizePixel = 0
+list.ScrollBarThickness = 3
+list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+list.CanvasSize = UDim2.new(0, 0, 0, 0)
+list.Parent = content
+do
+	local lay = Instance.new("UIListLayout")
+	lay.Padding = UDim.new(0, 4)
+	lay.SortOrder = Enum.SortOrder.LayoutOrder
+	lay.Parent = list
+end
+
+local hint = Instance.new("TextLabel")
+hint.Size = UDim2.new(1, -12, 0, 18)
+hint.Position = UDim2.new(0, 6, 1, -22)
+hint.BackgroundTransparency = 1
+hint.Text = "اضغط على أي إجابة لنسخها • بحث تلقائي نشط"
+hint.TextColor3 = Color3.fromRGB(120, 120, 135)
+hint.Font = Enum.Font.Gotham
+hint.TextSize = 10
+hint.Parent = content
+
+local RANKC = {
+	Color3.fromRGB(30, 140, 90), Color3.fromRGB(40, 130, 95), Color3.fromRGB(50, 120, 100),
+	Color3.fromRGB(55, 108, 105), Color3.fromRGB(58, 98, 110), Color3.fromRGB(60, 88, 115),
+	Color3.fromRGB(62, 80, 118), Color3.fromRGB(64, 72, 120),
+}
+local rows, rowAns = {}, {}
+for r = 1, 8 do
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -6, 0, 32)
+	b.LayoutOrder = r
+	b.BackgroundColor3 = RANKC[r]
+	b.BorderSizePixel = 0
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 14
+	b.TextXAlignment = Enum.TextXAlignment.Left
+	b.Visible = false
+	b.Text = ""
+	b.Parent = list
+	corner(b, 6)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 10)
+	pad.Parent = b
+	b.MouseButton1Click:Connect(function()
+		local a = rowAns[r]
+		if not a then return end
+		local clip = setclipboard or toclipboard
+		if clip and pcall(clip, a) then
+			status.Text = "تم نسخ: " .. a
+		else
+			status.Text = "النسخ غير متاح، اكتب: " .. a
+		end
+	end)
+	rows[r] = b
+end
+
+--=========================================================
+-- 4) ربط الأزرار + البحث التلقائي أثناء الكتابة
+--=========================================================
+local matches, mi = {}, 1
+local searchToken = 0
+
+local function render()
+	local m = matches[mi]
+	for r = 1, 8 do
+		local a = m and m.e.ans[r]
+		rowAns[r] = a
+		rows[r].Visible = a ~= nil
+		if a then rows[r].Text = string.format("%d.  %s", r, a) end
+	end
+	list.CanvasPosition = Vector2.new(0, 0)
+	if m then
+		status.Text = ("الموضوع: %s  (%d/%d)"):format(m.e.title, mi, #matches)
+	end
+end
+
+local function doSearch(text)
+	text = text or box.Text
+	if text:gsub("%s", "") == "" then
+		matches, mi = {}, 1
+		render()
+		status.Text = "اكتب للبحث التلقائي..."
+		return
+	end
+	matches, mi = search(text), 1
+	if #matches == 0 then
+		render()
+		status.Text = "ما لقيت هذا السؤال. جرّب كلمة أبسط مثل: kitchen / fruit / animal"
+		return
+	end
+	render()
+end
+
+-- تأخير بسيط (0.15s) لتجنب إعادة البحث مع كل حرف بسرعة زائدة
+track(box:GetPropertyChangedSignal("Text"):Connect(function()
+	searchToken += 1
+	local currentToken = searchToken
+	local currentText = box.Text
+	task.delay(0.15, function()
+		if alive and searchToken == currentToken then
+			doSearch(currentText)
+		end
+	end)
+end))
+
+nextBtn.MouseButton1Click:Connect(function()
+	if #matches > 1 then
+		mi = mi % #matches + 1
+		render()
+	end
+end)
+clearBtn.MouseButton1Click:Connect(function()
+	searchToken += 1
+	box.Text = ""
+	matches, mi = {}, 1
+	render()
+	status.Text = "اكتب للبحث التلقائي..."
+end)
+
+--=========================================================
+-- 5) الوضع التلقائي ⚡
+--=========================================================
+local autoOn = true
+local lastQ = nil
+
+local function stripTags(s)
+	return (tostring(s):gsub("<[^>]+>", ""))
+end
+
+local Q_STARTS = { "^name ", "^what ", "^which ", "^who ", "^how ", "^tell ", "^something ", "^things ", "^give " }
+local function looksLikeQuestion(t)
+	local l = t:lower()
+	if l:find("?", 1, true) then return true end
+	for _, p in ipairs(Q_STARTS) do
+		if l:find(p) then return true end
+	end
+	return false
+end
+
+local function isShown(d, pg)
+	if not d.Visible or d.TextTransparency > 0.95 then return false end
+	local p = d.Parent
+	while p and p ~= pg do
+		if p:IsA("GuiObject") and not p.Visible then return false end
+		if p:IsA("ScreenGui") and not p.Enabled then return false end
+		p = p.Parent
+	end
+	return true
+end
+
+local function findQuestion()
+	local pg = LP:FindFirstChildOfClass("PlayerGui")
+	if not pg then return nil end
+	local best, bestScore, bestObj = nil, -1, nil
+	for _, d in ipairs(pg:GetDescendants()) do
+		if d:IsA("TextLabel") or d:IsA("TextButton") then
+			local raw = d.Text
+			if #raw >= 10 and #raw <= 300 then
+				local t = stripTags(raw):gsub("%s+", " ")
+				t = t:match("^%s*(.-)%s*$")
+				if #t >= 10 and #t <= 140 and looksLikeQuestion(t)
+					and isShown(d, pg) and not d:IsDescendantOf(gui) then
+					local m = search(t)
+					local sc = (m[1] and m[1].sc or 0) * 10
+						+ (t:find("?", 1, true) and 5 or 0) + math.min(#t, 60) / 60
+					if sc > bestScore then best, bestScore, bestObj = t, sc, d end
+				end
+			end
+		end
+	end
+	return best, bestObj
+end
+
+task.spawn(function()
+	while alive do
+		task.wait(0.8)
+		if autoOn and alive and not box:IsFocused() then
+			local ok, q, obj = pcall(findQuestion)
+			if ok and q then
+				if q ~= lastQ then
+					lastQ = q
+					box.Text = q
+					doSearch(q)
+					if #matches == 0 then
+						status.Text = "قرأت السؤال لكن ما لقيت موضوعه. اكتبه بشكل أبسط"
+					end
+					local path = obj and obj:GetFullName() or "?"
+					hint.Text = "المصدر: ..." .. path:sub(-30) .. " • اضغط لنسخ الإجابة"
+				end
+			elseif ok then
+				lastQ = nil
+			end
+		end
+	end
+end)
+
+autoBtn.MouseButton1Click:Connect(function()
+	autoOn = not autoOn
+	autoBtn.BackgroundColor3 = autoOn and Color3.fromRGB(40, 130, 76) or Color3.fromRGB(90, 90, 100)
+	status.Text = autoOn and "الوضع التلقائي يعمل ⚡" or "الوضع التلقائي متوقف (اكتب للبحث التلقائي)"
+	if autoOn then lastQ = nil end
+end)
+status.Text = "الوضع التلقائي يعمل ⚡ بانتظار ظهور السؤال..."
+
+print(("[FeudHelper] v2.2 ready | %d audited topics | live-search=true | auto=%s"):format(#DB, tostring(autoOn)))

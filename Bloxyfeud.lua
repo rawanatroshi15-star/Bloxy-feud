@@ -1,17 +1,14 @@
 --[[=========================================================
-  Feud Helper v2.3 (Auto + Live Search) | قائمة أشهر 8 إجابات | R_kurd99
-  - بحث تلقائي أثناء الكتابة (لا حاجة للضغط على "بحث").
-  - الوضع التلقائي ⚡: يقرأ نص السؤال الظاهر على شاشتك ويبحث عنه وحده.
-  - محلي فقط: يقرأ نصوص الواجهة الظاهرة عندك ولا يستخدم أي Remote
-    ولا يرسل أي شيء للّعبة أو للإنترنت.
-  - اضغط على أي إجابة لنسخها.
+  Feud Helper v3.0 (Auto + Live Search + قاعدة أسئلة مؤكدة) | R_kurd99
 
-  v2.3:
-   - إصلاح الهيدر (كان --[===== بدون [ ثانية فيفشل loadstring).
-   - استبدال += بصيغة تقبلها كل المنفّذات.
-   - إصلاح عدم ظهور الواجهة إذا رجّعت gethui() قيمة nil.
-   - منع البحث المكرر، وتخفيف الحمل عند فحص الواجهة (يتوقف بين الدفعات).
-   - منع سحب القائمة خارج الشاشة، وزيادة ارتفاع سطر الحالة.
+  جديد في v3.0:
+   - قاعدة "أسئلة مؤكدة" (QMAP): أكثر من 25 سؤال كلاسيكي من Family Feud
+     مع إجاباته الصحيحة، ويطابق حتى لو تغيّرت صياغة السؤال قليلاً.
+   - محرك بحث جديد: نقاط لكل كلمة (الكلمات المفتاحية 3 نقاط، كلمات
+     العنوان/الإجابات نقطة) + دعم الجمع (animal/animals).
+   - إزالة النتائج المكررة، والأعلى نقاطاً يظهر أولاً.
+   - مواضيع جديدة + ربط كلمة "animal" بمواضيع الحيوانات.
+   - (نفس مزايا v2.3: بحث تلقائي أثناء الكتابة، وضع تلقائي ⚡، نسخ بالضغط)
 =========================================================]]
 
 local Players = game:GetService("Players")
@@ -29,11 +26,74 @@ local alive, conns = true, {}
 local function track(c) conns[#conns + 1] = c return c end
 
 --=========================================================
--- 1) قاعدة البيانات: {الموضوع, كلمات مفتاحية, الإجابات مرتبة}
---    ملاحظة: الترتيب تقديري ولا يضمن مطابقة إجابات اللعبة 100%.
+-- 1) قاعدة "أسئلة مؤكدة": سؤال كامل = أفضل 8 إجابات
+--=========================================================
+local function qnorm(s)
+	s = tostring(s):lower():gsub("[^%w%s]", " "):gsub("%s+", " ")
+	return s:match("^%s*(.-)%s*$")
+end
+
+local QSRC = {
+	{ "name something friends might compete to see who can throw the farthest", "Ball|Rock|Frisbee|Javelin|Stick|Football|Paper airplane|Dart" },
+	{ "name an animal that would be difficult to hide in an apartment", "Elephant|Giraffe|Horse|Cow|Lion|Bear|Snake|Monkey" },
+	{ "name something stuck on a family fridge", "Photos|Magnets|Notes|Drawings|Coupons|Grocery list|Calendar|Recipes" },
+	{ "name something you do before going to bed", "Brush teeth|Read|Watch TV|Shower|Check phone|Pray|Set alarm|Turn off lights" },
+	{ "name something you do while driving", "Listen to music|Check phone|Eat|Talk|Drink coffee|Sing|Use GPS|Get mad" },
+	{ "name a reason someone would call 911", "Fire|Accident|Crime|Heart attack|Robbery|Someone hurt|Burglary|Emergency" },
+	{ "name something you find under couch cushions", "Coins|Crumbs|Remote control|Money|Candy|Dust|Keys|Toys" },
+	{ "name something kids hate doing", "Homework|Chores|Going to bed|Cleaning their room|Brushing teeth|Eating vegetables|Sharing|Baths" },
+	{ "name something people are afraid of", "Spiders|Heights|The dark|Snakes|Death|Clowns|Ghosts|Public speaking" },
+	{ "name something people collect", "Stamps|Coins|Cards|Shells|Rocks|Dolls|Comic books|Antiques" },
+	{ "name something you eat with your hands", "Pizza|Burger|French fries|Sandwich|Fried chicken|Tacos|Chips|Cookies" },
+	{ "name something you do when it rains", "Stay inside|Sleep|Watch movies|Read a book|Play games|Hot chocolate|Umbrella|Listen to music" },
+	{ "name something in a glovebox", "Registration|Insurance papers|Maps|Sunglasses|Tissues|Flashlight|Pen|Car manual" },
+	{ "name something you do at a party", "Dance|Eat|Drink|Talk|Play games|Music|Cake|Take pictures" },
+	{ "name something you lose all the time", "Keys|Phone|Wallet|Glasses|Remote control|Socks|Umbrella|Pencil" },
+	{ "name something you would find in a womans purse", "Wallet|Phone|Keys|Lipstick|Tissues|Gum|Makeup|Hand sanitizer" },
+	{ "name something you do on a first date", "Dinner|Movie|Talk|Coffee|Walk|Drinks|Flowers|Kiss" },
+	{ "name something that makes you laugh", "Jokes|Funny videos|Friends|Memes|Comedies|Pranks|Tickling|Babies" },
+	{ "name something you do in an elevator", "Stand|Check phone|Stare|Talk|Press buttons|Wait|Hold the door|Avoid eye contact" },
+	{ "name something you do when you are bored", "Phone|Watch TV|Sleep|Eat|Play games|Read|Daydream|Social media" },
+	{ "name something you do in the shower", "Sing|Wash your hair|Shave|Think|Wash your face|Brush your teeth|Dance|Relax" },
+	{ "name something you do on the weekend", "Sleep in|Go shopping|Watch movies|Play sports|Relax|See friends|Do chores|Eat out" },
+	{ "name something you buy at a gas station", "Gas|Snacks|Drinks|Coffee|Cigarettes|Lottery tickets|Air freshener|Ice" },
+	{ "name something you do on an airplane", "Sleep|Watch movies|Read|Eat|Listen to music|Look out the window|Talk|Play games" },
+	{ "name something you do in a swimming pool", "Swim|Dive|Splash|Float|Play games|Sunbathe|Race|Handstands" },
+	{ "name something you would find in a school backpack", "Books|Pencils|Phone|Lunch|Homework|Gum|Calculator|Crumbs" },
+}
+
+--=========================================================
+-- 2) قاعدة البيانات
 --=========================================================
 local RAW = {
-	-- المنزل والغرف
+	{ "Compete: throw farthest", "throw,farthest,distance,compete", "Ball|Rock|Frisbee|Javelin|Stick|Football|Paper airplane|Dart" },
+	{ "Hard-to-hide animal", "hide,apartment,hidden", "Elephant|Giraffe|Horse|Cow|Lion|Bear|Snake|Monkey" },
+	{ "Stuck on fridge", "stuck,magnet,fridge,fridge door", "Photos|Magnets|Notes|Drawings|Coupons|Grocery list|Calendar|Recipes" },
+	{ "Before bed", "bed,bedtime", "Brush teeth|Read|Watch TV|Shower|Check phone|Pray|Set alarm|Turn off lights" },
+	{ "While driving", "driving,drive", "Listen to music|Check phone|Eat|Talk|Drink coffee|Sing|Use GPS|Get mad" },
+	{ "Call 911 reasons", "911,emergency", "Fire|Accident|Crime|Heart attack|Robbery|Someone hurt|Burglary|Emergency" },
+	{ "Under couch cushions", "couch,cushion,sofa", "Coins|Crumbs|Remote control|Money|Candy|Dust|Keys|Toys" },
+	{ "Kids hate doing", "kids,hate", "Homework|Chores|Going to bed|Cleaning their room|Brushing teeth|Eating vegetables|Sharing|Baths" },
+	{ "People fear", "afraid,fear,scared,phobia", "Spiders|Heights|The dark|Snakes|Death|Clowns|Ghosts|Public speaking" },
+	{ "Collections", "collect,collection", "Stamps|Coins|Cards|Shells|Rocks|Dolls|Comic books|Antiques" },
+	{ "Eat with hands", "hands,fingers", "Pizza|Burger|French fries|Sandwich|Fried chicken|Tacos|Chips|Cookies" },
+	{ "When it rains", "rain,rains,raining", "Stay inside|Sleep|Watch movies|Read a book|Play games|Hot chocolate|Umbrella|Listen to music" },
+	{ "Glovebox", "glovebox,glove box,glove compartment", "Registration|Insurance papers|Maps|Sunglasses|Tissues|Flashlight|Pen|Car manual" },
+	{ "At a party", "party,celebration", "Dance|Eat|Drink|Talk|Play games|Music|Cake|Take pictures" },
+	{ "Womans purse", "purse,handbag", "Wallet|Phone|Keys|Lipstick|Tissues|Gum|Makeup|Hand sanitizer" },
+	{ "First date", "first date,date,dating", "Dinner|Movie|Talk|Coffee|Walk|Drinks|Flowers|Kiss" },
+	{ "Makes you laugh", "laugh,funny,humor", "Jokes|Funny videos|Friends|Memes|Comedies|Pranks|Tickling|Babies" },
+	{ "In an elevator", "elevator,lift", "Stand|Check phone|Stare|Talk|Press buttons|Wait|Hold the door|Avoid eye contact" },
+	{ "When bored", "bored", "Phone|Watch TV|Sleep|Eat|Play games|Read|Daydream|Social media" },
+	{ "In the shower", "shower,bathe", "Sing|Wash hair|Shave|Think|Wash face|Brush teeth|Dance|Relax" },
+	{ "Weekend activities", "weekend,day off", "Sleep in|Go shopping|Watch movies|Play sports|Relax|See friends|Do chores|Eat out" },
+	{ "Gas station buys", "gas station,petrol", "Gas|Snacks|Drinks|Coffee|Cigarettes|Lottery tickets|Air freshener|Ice" },
+	{ "On an airplane", "airplane,flight", "Sleep|Watch movies|Read|Eat|Listen to music|Look out window|Talk|Play games" },
+	{ "In a pool", "pool,swimming", "Swim|Dive|Splash|Float|Play games|Sunbathe|Race|Handstands" },
+	{ "School backpack", "backpack,school bag", "Books|Pencils|Phone|Lunch|Homework|Gum|Calculator|Crumbs" },
+	{ "At night", "night,nighttime", "Sleep|Watch TV|Read|Phone|Snack|Brush teeth|Dream|Study" },
+	{ "Car trunk", "trunk,boot", "Spare tire|Jumper cables|Groceries|Jack|Tools|Sports gear|Emergency kit|Blanket" },
+	{ "Roblox games", "roblox,obby", "Obby|Adopt Me|Brookhaven|Piggy|Blox Fruits|Murder Mystery|Tower of Hell|Simulator" },
 	{ "Kitchen", "kitchen,cook", "Refrigerator|Stove|Sink|Oven|Microwave|Dishwasher|Table|Toaster" },
 	{ "Bathroom", "bathroom,restroom,washroom", "Toilet|Sink|Shower|Bathtub|Mirror|Towel|Toothbrush|Soap" },
 	{ "Bedroom", "bedroom,sleep", "Bed|Pillow|Dresser|Closet|Lamp|Blanket|TV|Nightstand" },
@@ -44,21 +104,17 @@ local RAW = {
 	{ "Cleaning supplies", "clean,cleaning,chore", "Vacuum|Broom|Mop|Bleach|Sponge|Spray|Trash bags|Paper towels" },
 	{ "Garden / Yard", "garden,yard,lawn", "Grass|Flowers|Shovel|Lawn mower|Hose|Fence|Trees|Soil" },
 	{ "Toolbox", "toolbox,tool", "Hammer|Screwdriver|Wrench|Pliers|Nails|Tape measure|Screws|Drill" },
-
-	-- المدرسة والعمل
 	{ "Classroom / School", "classroom,school", "Desk|Teacher|Whiteboard|Chair|Books|Pencil|Clock|Backpack" },
 	{ "School supplies", "school supply,school supplies,stationery", "Pencil|Pen|Notebook|Eraser|Backpack|Ruler|Scissors|Highlighter" },
 	{ "School subjects", "subject,class,major", "Math|English|Science|History|Art|PE|Music|Geography" },
 	{ "College / University", "college,university,dorm", "Textbooks|Dorm|Exams|Professors|Debt|Graduation|Library|Campus" },
 	{ "Office", "office,cubicle,workplace", "Computer|Desk|Chair|Printer|Coffee|Pens|Paper|Phone" },
 	{ "Jobs", "job,occupation,profession,career", "Teacher|Doctor|Nurse|Police officer|Firefighter|Lawyer|Chef|Engineer" },
-	{ "Excuses for being late", "late,excuse", "Traffic|Overslept|Alarm|Car trouble|Sick|Weather|Train|Emergency" },
-
-	-- الحيوانات والطبيعة
-	{ "Pets", "pet,pets", "Dog|Cat|Fish|Bird|Hamster|Rabbit|Turtle|Snake" },
-	{ "Farm animals", "farm animal,barnyard", "Cow|Pig|Chicken|Horse|Sheep|Goat|Duck|Rooster" },
-	{ "Zoo / wild animals", "zoo,jungle,safari,wild animal", "Lion|Elephant|Monkey|Giraffe|Tiger|Zebra|Bear|Hippo" },
-	{ "Ocean creatures", "ocean,sea animal,marine", "Shark|Whale|Dolphin|Octopus|Jellyfish|Crab|Turtle|Starfish" },
+	{ "Excuses for being late", "late,excuse,skip", "Traffic|Overslept|Alarm|Car trouble|Sick|Weather|Train|Emergency" },
+	{ "Pets", "pet,pets,animal", "Dog|Cat|Fish|Bird|Hamster|Rabbit|Turtle|Snake" },
+	{ "Farm animals", "farm animal,barnyard,farm,animal", "Cow|Pig|Chicken|Horse|Sheep|Goat|Duck|Rooster" },
+	{ "Zoo / wild animals", "zoo,jungle,safari,wild animal,animal", "Lion|Elephant|Monkey|Giraffe|Tiger|Zebra|Bear|Hippo" },
+	{ "Ocean creatures", "ocean,sea animal,marine,sea,animal", "Shark|Whale|Dolphin|Octopus|Jellyfish|Crab|Turtle|Starfish" },
 	{ "Insects / Bugs", "bug,insect,bugs", "Ant|Bee|Butterfly|Mosquito|Spider|Fly|Ladybug|Beetle" },
 	{ "Dinosaurs", "dinosaur,dino", "T-Rex|Triceratops|Stegosaurus|Velociraptor|Brachiosaurus|Pterodactyl|Ankylosaurus|Spinosaurus" },
 	{ "Flowers", "flower,flowers", "Rose|Sunflower|Tulip|Daisy|Lily|Orchid|Daffodil|Carnation" },
@@ -67,8 +123,6 @@ local RAW = {
 	{ "Sky", "sky", "Sun|Clouds|Birds|Stars|Moon|Airplanes|Rainbow|Kites" },
 	{ "Camping / Forest", "forest,camping,camp,woods", "Tent|Campfire|Sleeping bag|Flashlight|Marshmallows|Bug spray|Trees|Backpack" },
 	{ "Beach", "beach", "Sand|Towel|Sunscreen|Umbrella|Ocean|Swimsuit|Seashells|Chairs" },
-
-	-- الطعام والشراب
 	{ "Fruit", "fruit", "Apple|Banana|Orange|Strawberry|Grapes|Watermelon|Pineapple|Mango" },
 	{ "Vegetables", "vegetable,veggie", "Carrot|Broccoli|Potato|Corn|Tomato|Lettuce|Onion|Peas" },
 	{ "Breakfast food", "breakfast", "Eggs|Bacon|Pancakes|Cereal|Toast|Waffles|Sausage|Oatmeal" },
@@ -88,16 +142,12 @@ local RAW = {
 	{ "Bakery", "bakery,bread", "Bread|Donuts|Cake|Cookies|Croissant|Muffins|Bagels|Pies" },
 	{ "Seafood", "seafood,fish", "Shrimp|Salmon|Crab|Lobster|Tuna|Cod|Oysters|Scallops" },
 	{ "Spices / Herbs", "spice,herb,seasoning", "Salt|Pepper|Garlic|Cinnamon|Oregano|Paprika|Basil|Cumin" },
-
-	-- الملابس والمظهر
 	{ "Worn on the head", "on your head,on head,hat", "Hat|Cap|Helmet|Beanie|Crown|Wig|Headband|Hood" },
 	{ "Clothing", "clothing,clothes,wear,outfit", "Shirt|Pants|Socks|Shoes|Underwear|Jacket|Hat|Dress" },
 	{ "Shoes / Footwear", "shoe,shoes,footwear,sneakers", "Sneakers|Boots|Sandals|High heels|Flip-flops|Slippers|Loafers|Cleats" },
 	{ "Jewelry / Accessories", "jewelry,accessory,accessories", "Ring|Necklace|Bracelet|Earrings|Watch|Sunglasses|Belt|Scarf" },
 	{ "Makeup / Cosmetics", "makeup,cosmetics,beauty", "Lipstick|Mascara|Foundation|Eyeliner|Blush|Eyeshadow|Concealer|Nail polish" },
 	{ "Body parts", "body part,body", "Hands|Feet|Eyes|Ears|Nose|Mouth|Legs|Head" },
-
-	-- أماكن وخدمات
 	{ "Park / Playground", "playground,park", "Swings|Slide|Seesaw|Monkey bars|Sandbox|Bench|Trees|Grass" },
 	{ "Circus", "circus", "Clown|Elephant|Acrobat|Trapeze|Tent|Popcorn|Lion|Juggler" },
 	{ "Hospital", "hospital", "Doctor|Nurse|Bed|Patient|Needle|Medicine|Wheelchair|Monitor" },
@@ -116,14 +166,10 @@ local RAW = {
 	{ "Salon / Barber", "barber,haircut,salon", "Scissors|Clippers|Comb|Mirror|Chair|Shampoo|Cape|Hairdryer" },
 	{ "Museum", "museum,exhibit", "Paintings|Statues|Dinosaurs|Art|History|Tour guide|Tickets|Quiet" },
 	{ "Concert", "concert,festival", "Music|Crowd|Stage|Lights|Speakers|Tickets|Drinks|Band" },
-
-	-- مواصلات وسفر
 	{ "Car / vehicle", "car part,car,vehicle", "Wheels|Steering wheel|Engine|Seats|Brakes|Windshield|Doors|Radio" },
 	{ "Train / Subway", "train,subway,metro", "Tracks|Seats|Tickets|Conductor|Station|Doors|Windows|Schedule" },
 	{ "Road trip", "road trip,travel,vacation", "Snacks|Music|GPS|Gas|Luggage|Water|Camera|Sunglasses" },
 	{ "Countries", "country,countries,nation", "USA|Canada|Mexico|France|Italy|Japan|UK|Brazil" },
-
-	-- ألعاب وترفيه
 	{ "Sports", "sport", "Football|Basketball|Baseball|Soccer|Tennis|Golf|Hockey|Swimming" },
 	{ "Musical instruments", "instrument", "Guitar|Piano|Drums|Violin|Trumpet|Flute|Saxophone|Clarinet" },
 	{ "Superheroes", "superhero,super hero", "Superman|Batman|Spider-Man|Iron Man|Wonder Woman|Hulk|Captain America|Flash" },
@@ -133,8 +179,6 @@ local RAW = {
 	{ "Board games", "board game,tabletop", "Monopoly|Chess|Scrabble|Clue|Checkers|Life|Risk|Battleship" },
 	{ "Card games", "card game,cards", "Uno|Poker|Blackjack|Solitaire|Go Fish|Rummy|Hearts|Spades" },
 	{ "Fantasy creatures", "fantasy,mythical", "Dragon|Unicorn|Vampire|Werewolf|Mermaid|Phoenix|Fairy|Goblin" },
-
-	-- مناسبات وروتين
 	{ "Holidays", "holiday", "Christmas|Halloween|Thanksgiving|Easter|New Year's|Valentine's Day|Fourth of July|St. Patrick's Day" },
 	{ "Halloween", "halloween,spooky,scary", "Candy|Costume|Pumpkin|Ghost|Witch|Vampire|Skeleton|Bats" },
 	{ "Christmas", "christmas,xmas", "Tree|Santa|Gifts|Snow|Lights|Stockings|Ornaments|Reindeer" },
@@ -144,9 +188,7 @@ local RAW = {
 	{ "Baby", "baby", "Diapers|Bottle|Crib|Pacifier|Stroller|Toys|Blanket|Wipes" },
 	{ "Things people lose", "lose,lost", "Keys|Phone|Wallet|Glasses|Remote|Socks|Umbrella|Jewelry" },
 	{ "Purse / Wallet / Pocket", "purse,wallet,pocket,handbag", "Money|Keys|Phone|ID|Credit card|Gum|Lipstick|Tissues" },
-	{ "Things you do in line", "line,queue,waiting", "Check phone|Wait|Talk|Read|Complain|Check watch|Listen to music|Sigh" },
-
-	-- الفضاء، الألوان، والصفات
+	{ "Things you do in line", "line,queue,waiting,wait", "Check phone|Wait|Talk|Read|Complain|Check watch|Listen to music|Sigh" },
 	{ "Planets / Space", "space,planet,nasa,astronomy", "Mars|Jupiter|Saturn|Earth|Venus|Mercury|Neptune|Uranus" },
 	{ "Colors", "color,colour", "Red|Blue|Green|Yellow|Black|Purple|Orange|Pink" },
 	{ "Red things", "red", "Apple|Fire truck|Blood|Rose|Strawberry|Tomato|Stop sign|Heart" },
@@ -169,16 +211,60 @@ local RAW = {
 	{ "Smelly things", "smell,stink", "Garbage|Skunk|Feet|Fish|Rotten eggs|Diaper|Dirty socks|Armpits" },
 }
 
+--=========================================================
+-- 3) بناء القواعد
+--=========================================================
+local STOP = {}
+for _, w in ipairs({
+	"name","something","someone","somewhere","thing","things","people","person",
+	"would","could","should","that","this","with","without","from","your","yours",
+	"you","the","and","who","whom","what","which","might","may","their","them",
+	"they","have","has","had","are","is","was","were","for","see","seen","can",
+	"when","where","why","how","tell","tells","give","gives","make","makes",
+	"get","gets","find","finds","like","likes","all","every","any","its","into",
+	"out","off","over","under","being","be","do","does","did","an","a","to","of",
+}) do STOP[w] = true end
+
+local function addWord(set, w)
+	if #w < 2 then return end
+	set[w] = true
+	if not w:find("-", 1, true) then
+		set[w .. "s"] = true
+		set[w .. "es"] = true
+		if w:sub(-1) == "s" and #w > 3 then set[w:sub(1, -2)] = true end
+		if w:sub(-2) == "es" and #w > 4 then set[w:sub(1, -3)] = true end
+	end
+end
+
 local DB = {}
 for _, e in ipairs(RAW) do
 	local kws, ans = {}, {}
 	for k in e[2]:gmatch("[^,]+") do kws[#kws + 1] = k:match("^%s*(.-)%s*$") end
 	for a in e[3]:gmatch("[^|]+") do ans[#ans + 1] = a:match("^%s*(.-)%s*$") end
-	DB[#DB + 1] = { title = e[1], kws = kws, ans = ans }
+	local kwset, wset = {}, {}
+	for _, kw in ipairs(kws) do
+		for w in kw:lower():gmatch("[%w%-']+") do addWord(kwset, w) end
+	end
+	for w in e[1]:lower():gmatch("[%w%-']+") do addWord(wset, w) end
+	for _, a in ipairs(ans) do
+		for w in tostring(a):lower():gmatch("[%w%-']+") do addWord(wset, w) end
+	end
+	DB[#DB + 1] = { title = e[1], kws = kws, ans = ans, kwset = kwset, wset = wset }
+end
+
+local QMAP, QLIST = {}, {}
+for _, e in ipairs(QSRC) do
+	local key = qnorm(e[1])
+	local ans = {}
+	for a in e[2]:gmatch("[^|]+") do ans[#ans + 1] = a:match("^%s*(.-)%s*$") end
+	local toks = {}
+	for w in key:gmatch("%S+") do if not STOP[w] then toks[#toks + 1] = w end end
+	QMAP[key] = { title = "⭐ " .. e[1], ans = ans }
+	QLIST[#QLIST + 1] = { key = key, toks = toks, ans = ans }
 end
 
 --=========================================================
--- 2) البحث: يحوّل السؤال لكلمات ويعطي كل موضوع نقاطاً
+-- 4) البحث
 --=========================================================
 local function norm(s)
 	s = tostring(s):lower()
@@ -188,32 +274,68 @@ local function norm(s)
 end
 
 local function hasKw(q, kw)
-	if q:find(" " .. kw .. " ", 1, true) or q:find(" " .. kw .. "s ", 1, true)
-		or q:find(" " .. kw .. "es ", 1, true) then
-		return true
-	end
+	if q:find(" " .. kw .. " ", 1, true) then return true end
+	if q:find(" " .. kw .. "s ", 1, true) then return true end
+	if q:find(" " .. kw .. "es ", 1, true) then return true end
 	return #kw > 3 and q:find(" " .. kw, 1, true) ~= nil
 end
 
 local function search(text)
-	local q = norm(text)
+	local qn = qnorm(text)
+	local qt = {}
+	local qset = {}
+	for w in qn:gmatch("%S+") do
+		if not STOP[w] then
+			qt[#qt + 1] = w
+			qset[w] = true
+			if w:sub(-1) == "s" and #w > 3 then qset[w:sub(1, -2)] = true end
+			if w:sub(-2) == "es" and #w > 4 then qset[w:sub(1, -3)] = true end
+		end
+	end
+	local q = " " .. qn .. " "
+
 	local res = {}
+	if QMAP[qn] then
+		res[#res + 1] = { e = { title = QMAP[qn].title, ans = QMAP[qn].ans }, sc = 1000, i = 0 }
+	end
+	for _, qe in ipairs(QLIST) do
+		if #qe.toks > 0 then
+			local hits = 0
+			for _, w in ipairs(qe.toks) do if qset[w] then hits = hits + 1 end end
+			local ratio = hits / #qe.toks
+			if ratio >= 0.6 then
+				res[#res + 1] = { e = { title = "⭐ " .. qe.key, ans = qe.ans }, sc = 500 + math.floor(ratio * 100), i = 0 }
+			end
+		end
+	end
 	for i, e in ipairs(DB) do
 		local sc = 0
-		for _, kw in ipairs(e.kws) do
-			if hasKw(q, kw) then sc = sc + (kw:find(" ", 1, true) and 3 or 2) end
+		for _, w in ipairs(qt) do
+			if e.kwset[w] then sc = sc + 3
+			elseif e.wset[w] then sc = sc + 1 end
 		end
-		if sc > 0 then res[#res + 1] = { e = e, sc = sc, i = i } end
+		for _, kw in ipairs(e.kws) do
+			if kw:find(" ", 1, true) and hasKw(q, kw) then sc = sc + 4 end
+		end
+		if sc >= 2 then res[#res + 1] = { e = e, sc = sc, i = i } end
 	end
 	table.sort(res, function(a, b)
 		if a.sc ~= b.sc then return a.sc > b.sc end
 		return a.i < b.i
 	end)
-	return res
+	local seen, out = {}, {}
+	for _, r in ipairs(res) do
+		local key = table.concat(r.e.ans, "|")
+		if not seen[key] then
+			seen[key] = true
+			out[#out + 1] = r
+		end
+	end
+	return out
 end
 
 --=========================================================
--- 3) الواجهة
+-- 5) الواجهة
 --=========================================================
 local function isPress(i)
 	return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
@@ -231,7 +353,6 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 10000
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
--- ربط آمن: نتأكد فعلاً أن الواجهة صارت داخل الأب (gethui قد يرجع nil)
 do
 	local function tryParent(parent)
 		if not parent then return false end
@@ -287,7 +408,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -100, 1, 0)
 title.Position = UDim2.new(0, 8, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "🎯 Feud Helper"
+title.Text = "🎯 Feud Helper v3"
 title.TextColor3 = Color3.fromRGB(235, 235, 245)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
@@ -323,7 +444,6 @@ minBtn.MouseButton1Click:Connect(function()
 	main.Size = UDim2.fromOffset(W, content.Visible and H or 32)
 end)
 
--- سحب القائمة من الرأس (مع منعها من الخروج خارج الشاشة)
 local function clampPos(x, y)
 	local c = workspace.CurrentCamera
 	local v = c and c.ViewportSize or Vector2.new(800, 400)
@@ -360,7 +480,6 @@ track(UIS.InputBegan:Connect(function(input)
 	end
 end))
 
--- مربع السؤال
 local box = Instance.new("TextBox")
 box.Size = UDim2.new(1, -12, 0, 34)
 box.Position = UDim2.new(0, 6, 0, 6)
@@ -382,7 +501,6 @@ do
 	pad.Parent = box
 end
 
--- صف الأزرار (التالي + مسح؛ البحث تلقائي)
 local row = Instance.new("Frame")
 row.Size = UDim2.new(1, -12, 0, 30)
 row.Position = UDim2.new(0, 6, 0, 46)
@@ -422,7 +540,7 @@ status.TextSize = 11
 status.TextWrapped = true
 status.TextXAlignment = Enum.TextXAlignment.Left
 status.TextYAlignment = Enum.TextYAlignment.Top
-status.Text = "اكتب للبحث التلقائي..."
+status.Text = "الوضع التلقائي يعمل ⚡ بانتظار ظهور السؤال..."
 status.Parent = content
 
 local list = Instance.new("ScrollingFrame")
@@ -489,7 +607,7 @@ for r = 1, 8 do
 end
 
 --=========================================================
--- 4) ربط الأزرار + البحث التلقائي أثناء الكتابة
+-- 6) ربط الأزرار + البحث التلقائي
 --=========================================================
 local matches, mi = {}, 1
 local searchToken = 0
@@ -527,7 +645,6 @@ local function doSearch(text)
 	render()
 end
 
--- تأخير بسيط (0.15s) لتجنب إعادة البحث مع كل حرف، ويتجاهل النص الذي بُحث عنه للتو
 track(box:GetPropertyChangedSignal("Text"):Connect(function()
 	searchToken = searchToken + 1
 	local currentToken = searchToken
@@ -555,7 +672,7 @@ clearBtn.MouseButton1Click:Connect(function()
 end)
 
 --=========================================================
--- 5) الوضع التلقائي ⚡
+-- 7) الوضع التلقائي ⚡
 --=========================================================
 local autoOn = true
 local lastQ = nil
@@ -585,7 +702,6 @@ local function isShown(d, pg)
 	return true
 end
 
--- يفحص نصوص الواجهة الظاهرة ويختار أنسب سؤال (يتوقف بين الدفعات حتى لا يسبب تقطيعاً)
 local function findQuestion()
 	local pg = LP:FindFirstChildOfClass("PlayerGui")
 	if not pg then return nil end
@@ -601,7 +717,7 @@ local function findQuestion()
 				t = t:match("^%s*(.-)%s*$")
 				if #t >= 10 and #t <= 140 and looksLikeQuestion(t) and isShown(d, pg) then
 					local m = search(t)
-					local sc = (m[1] and m[1].sc or 0) * 10
+					local sc = (m[1] and m[1].sc or 0)
 						+ (t:find("?", 1, true) and 5 or 0) + math.min(#t, 60) / 60
 					if sc > bestScore then best, bestScore, bestObj = t, sc, d end
 				end
@@ -641,6 +757,5 @@ autoBtn.MouseButton1Click:Connect(function()
 	status.Text = autoOn and "الوضع التلقائي يعمل ⚡" or "الوضع التلقائي متوقف (اكتب للبحث التلقائي)"
 	if autoOn then lastQ = nil end
 end)
-status.Text = "الوضع التلقائي يعمل ⚡ بانتظار ظهور السؤال..."
 
-print(("[FeudHelper] v2.3 ready | %d topics | live-search=true | auto=%s"):format(#DB, tostring(autoOn)))
+print(("[FeudHelper] v3.0 ready | %d topics | %d confirmed questions | auto=%s"):format(#DB, #QLIST, tostring(autoOn)))

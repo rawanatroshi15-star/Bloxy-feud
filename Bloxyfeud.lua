@@ -1,9 +1,17 @@
---[=========================================================
-  Feud Helper v2.2 (Auto + Live Search) | قائمة أشهر 8 إجابات | R_kurd99
+--[[=========================================================
+  Feud Helper v2.3 (Auto + Live Search) | قائمة أشهر 8 إجابات | R_kurd99
   - بحث تلقائي أثناء الكتابة (لا حاجة للضغط على "بحث").
-  - الوضع التلقائي ⚡: يقرأ السؤال الظاهر على شاشتك ويبحث عنه وحده.
-  - محلي فقط: لا يقرأ شيئاً من اللعبة ولا يستخدم أي Remote.
+  - الوضع التلقائي ⚡: يقرأ نص السؤال الظاهر على شاشتك ويبحث عنه وحده.
+  - محلي فقط: يقرأ نصوص الواجهة الظاهرة عندك ولا يستخدم أي Remote
+    ولا يرسل أي شيء للّعبة أو للإنترنت.
   - اضغط على أي إجابة لنسخها.
+
+  v2.3:
+   - إصلاح الهيدر (كان --[===== بدون [ ثانية فيفشل loadstring).
+   - استبدال += بصيغة تقبلها كل المنفّذات.
+   - إصلاح عدم ظهور الواجهة إذا رجّعت gethui() قيمة nil.
+   - منع البحث المكرر، وتخفيف الحمل عند فحص الواجهة (يتوقف بين الدفعات).
+   - منع سحب القائمة خارج الشاشة، وزيادة ارتفاع سطر الحالة.
 =========================================================]]
 
 local Players = game:GetService("Players")
@@ -11,6 +19,7 @@ local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 local env = (typeof(getgenv) == "function" and getgenv()) or _G
 
+-- منع التشغيل المزدوج
 if env.FEUD_HELPER_KILL then
 	pcall(env.FEUD_HELPER_KILL)
 	env.FEUD_HELPER_KILL = nil
@@ -20,7 +29,8 @@ local alive, conns = true, {}
 local function track(c) conns[#conns + 1] = c return c end
 
 --=========================================================
--- 1) قاعدة البيانات المدقّقة: {الموضوع, كلمات مفتاحية, الإجابات مرتبة}
+-- 1) قاعدة البيانات: {الموضوع, كلمات مفتاحية, الإجابات مرتبة}
+--    ملاحظة: الترتيب تقديري ولا يضمن مطابقة إجابات اللعبة 100%.
 --=========================================================
 local RAW = {
 	-- المنزل والغرف
@@ -171,7 +181,8 @@ end
 -- 2) البحث: يحوّل السؤال لكلمات ويعطي كل موضوع نقاطاً
 --=========================================================
 local function norm(s)
-	s = tostring(s):lower():gsub("[^%w%s]", " ")
+	s = tostring(s):lower()
+	s = s:gsub("[^%w%s]", " ")
 	s = s:gsub("%s+", " ")
 	return " " .. s .. " "
 end
@@ -219,11 +230,26 @@ gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
 gui.DisplayOrder = 10000
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- ربط آمن: نتأكد فعلاً أن الواجهة صارت داخل الأب (gethui قد يرجع nil)
 do
-	local ok = false
-	if typeof(gethui) == "function" then ok = pcall(function() gui.Parent = gethui() end) end
-	if not ok then ok = pcall(function() gui.Parent = game:GetService("CoreGui") end) end
-	if not ok then gui.Parent = LP:WaitForChild("PlayerGui") end
+	local function tryParent(parent)
+		if not parent then return false end
+		local ok = pcall(function() gui.Parent = parent end)
+		return ok and gui.Parent == parent
+	end
+	local parented = false
+	if typeof(gethui) == "function" then
+		local okH, h = pcall(gethui)
+		if okH then parented = tryParent(h) end
+	end
+	if not parented then
+		local okC, cg = pcall(function() return game:GetService("CoreGui") end)
+		if okC then parented = tryParent(cg) end
+	end
+	if not parented then
+		gui.Parent = LP:WaitForChild("PlayerGui")
+	end
 end
 
 local function kill()
@@ -239,7 +265,7 @@ env.FEUD_HELPER_KILL = kill
 local cam = workspace.CurrentCamera
 local vp = cam and cam.ViewportSize or Vector2.new(800, 400)
 local W = math.clamp(math.floor(vp.X - 20), 240, 300)
-local H = math.clamp(math.floor(vp.Y - 50), 240, 440)
+local H = math.clamp(math.floor(vp.Y - 50), 260, 440)
 
 local main = Instance.new("Frame")
 main.Size = UDim2.fromOffset(W, H)
@@ -297,10 +323,18 @@ minBtn.MouseButton1Click:Connect(function()
 	main.Size = UDim2.fromOffset(W, content.Visible and H or 32)
 end)
 
--- سحب القائمة من الرأس
+-- سحب القائمة من الرأس (مع منعها من الخروج خارج الشاشة)
+local function clampPos(x, y)
+	local c = workspace.CurrentCamera
+	local v = c and c.ViewportSize or Vector2.new(800, 400)
+	return math.clamp(x, -W + 80, v.X - 80), math.clamp(y, 0, v.Y - 36)
+end
+
 local drag = nil
 header.InputBegan:Connect(function(i)
-	if isPress(i) then drag = { i = i, s = i.Position, p = main.Position } end
+	if isPress(i) then
+		drag = { i = i, s = i.Position, x = main.Position.X.Offset, y = main.Position.Y.Offset }
+	end
 end)
 track(UIS.InputChanged:Connect(function(i)
 	if not drag then return end
@@ -309,7 +343,8 @@ track(UIS.InputChanged:Connect(function(i)
 		or (di.UserInputType == Enum.UserInputType.MouseButton1 and i.UserInputType == Enum.UserInputType.MouseMovement)
 	if ok then
 		local d = i.Position - drag.s
-		main.Position = UDim2.new(drag.p.X.Scale, drag.p.X.Offset + d.X, drag.p.Y.Scale, drag.p.Y.Offset + d.Y)
+		local nx, ny = clampPos(drag.x + d.X, drag.y + d.Y)
+		main.Position = UDim2.fromOffset(nx, ny)
 	end
 end))
 track(UIS.InputEnded:Connect(function(i)
@@ -347,7 +382,7 @@ do
 	pad.Parent = box
 end
 
--- صف الأزرار (التالي + مسح فقط؛ البحث أصبح تلقائياً)
+-- صف الأزرار (التالي + مسح؛ البحث تلقائي)
 local row = Instance.new("Frame")
 row.Size = UDim2.new(1, -12, 0, 30)
 row.Position = UDim2.new(0, 6, 0, 46)
@@ -378,7 +413,7 @@ local nextBtn = rowBtn("التالي ▶", 1.3, Color3.fromRGB(58, 84, 128))
 local clearBtn = rowBtn("مسح", 1, Color3.fromRGB(100, 70, 70))
 
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -12, 0, 22)
+status.Size = UDim2.new(1, -12, 0, 30)
 status.Position = UDim2.new(0, 6, 0, 80)
 status.BackgroundTransparency = 1
 status.TextColor3 = Color3.fromRGB(160, 200, 255)
@@ -386,12 +421,13 @@ status.Font = Enum.Font.GothamBold
 status.TextSize = 11
 status.TextWrapped = true
 status.TextXAlignment = Enum.TextXAlignment.Left
+status.TextYAlignment = Enum.TextYAlignment.Top
 status.Text = "اكتب للبحث التلقائي..."
 status.Parent = content
 
 local list = Instance.new("ScrollingFrame")
-list.Size = UDim2.new(1, -12, 1, -130)
-list.Position = UDim2.new(0, 6, 0, 104)
+list.Size = UDim2.new(1, -12, 1, -140)
+list.Position = UDim2.new(0, 6, 0, 114)
 list.BackgroundTransparency = 1
 list.BorderSizePixel = 0
 list.ScrollBarThickness = 3
@@ -413,6 +449,7 @@ hint.Text = "اضغط على أي إجابة لنسخها • بحث تلقائ�
 hint.TextColor3 = Color3.fromRGB(120, 120, 135)
 hint.Font = Enum.Font.Gotham
 hint.TextSize = 10
+hint.TextTruncate = Enum.TextTruncate.AtEnd
 hint.Parent = content
 
 local RANKC = {
@@ -456,6 +493,7 @@ end
 --=========================================================
 local matches, mi = {}, 1
 local searchToken = 0
+local lastSearched = nil
 
 local function render()
 	local m = matches[mi]
@@ -473,6 +511,7 @@ end
 
 local function doSearch(text)
 	text = text or box.Text
+	lastSearched = text
 	if text:gsub("%s", "") == "" then
 		matches, mi = {}, 1
 		render()
@@ -488,13 +527,13 @@ local function doSearch(text)
 	render()
 end
 
--- تأخير بسيط (0.15s) لتجنب إعادة البحث مع كل حرف بسرعة زائدة
+-- تأخير بسيط (0.15s) لتجنب إعادة البحث مع كل حرف، ويتجاهل النص الذي بُحث عنه للتو
 track(box:GetPropertyChangedSignal("Text"):Connect(function()
-	searchToken += 1
+	searchToken = searchToken + 1
 	local currentToken = searchToken
 	local currentText = box.Text
 	task.delay(0.15, function()
-		if alive and searchToken == currentToken then
+		if alive and searchToken == currentToken and currentText ~= lastSearched then
 			doSearch(currentText)
 		end
 	end)
@@ -507,9 +546,10 @@ nextBtn.MouseButton1Click:Connect(function()
 	end
 end)
 clearBtn.MouseButton1Click:Connect(function()
-	searchToken += 1
+	searchToken = searchToken + 1
 	box.Text = ""
 	matches, mi = {}, 1
+	lastSearched = ""
 	render()
 	status.Text = "اكتب للبحث التلقائي..."
 end)
@@ -545,18 +585,21 @@ local function isShown(d, pg)
 	return true
 end
 
+-- يفحص نصوص الواجهة الظاهرة ويختار أنسب سؤال (يتوقف بين الدفعات حتى لا يسبب تقطيعاً)
 local function findQuestion()
 	local pg = LP:FindFirstChildOfClass("PlayerGui")
 	if not pg then return nil end
 	local best, bestScore, bestObj = nil, -1, nil
+	local n = 0
 	for _, d in ipairs(pg:GetDescendants()) do
-		if d:IsA("TextLabel") or d:IsA("TextButton") then
+		n = n + 1
+		if n % 500 == 0 then task.wait() end
+		if (d:IsA("TextLabel") or d:IsA("TextButton")) and not d:IsDescendantOf(gui) then
 			local raw = d.Text
 			if #raw >= 10 and #raw <= 300 then
 				local t = stripTags(raw):gsub("%s+", " ")
 				t = t:match("^%s*(.-)%s*$")
-				if #t >= 10 and #t <= 140 and looksLikeQuestion(t)
-					and isShown(d, pg) and not d:IsDescendantOf(gui) then
+				if #t >= 10 and #t <= 140 and looksLikeQuestion(t) and isShown(d, pg) then
 					local m = search(t)
 					local sc = (m[1] and m[1].sc or 0) * 10
 						+ (t:find("?", 1, true) and 5 or 0) + math.min(#t, 60) / 60
@@ -570,7 +613,7 @@ end
 
 task.spawn(function()
 	while alive do
-		task.wait(0.8)
+		task.wait(1)
 		if autoOn and alive and not box:IsFocused() then
 			local ok, q, obj = pcall(findQuestion)
 			if ok and q then
@@ -581,7 +624,8 @@ task.spawn(function()
 					if #matches == 0 then
 						status.Text = "قرأت السؤال لكن ما لقيت موضوعه. اكتبه بشكل أبسط"
 					end
-					local path = obj and obj:GetFullName() or "?"
+					local okP, path = pcall(function() return obj and obj:GetFullName() or "?" end)
+					path = okP and path or "?"
 					hint.Text = "المصدر: ..." .. path:sub(-30) .. " • اضغط لنسخ الإجابة"
 				end
 			elseif ok then
@@ -599,4 +643,4 @@ autoBtn.MouseButton1Click:Connect(function()
 end)
 status.Text = "الوضع التلقائي يعمل ⚡ بانتظار ظهور السؤال..."
 
-print(("[FeudHelper] v2.2 ready | %d audited topics | live-search=true | auto=%s"):format(#DB, tostring(autoOn)))
+print(("[FeudHelper] v2.3 ready | %d topics | live-search=true | auto=%s"):format(#DB, tostring(autoOn)))
